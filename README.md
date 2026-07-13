@@ -10,8 +10,8 @@ List transactions. Single-page passthrough of the Revolut API response; no lossy
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `from` | string (RFC3339) | optional |
-| `to` | string (RFC3339) | optional |
+| `from` | string (ISO calendar date or RFC3339 datetime) | optional |
+| `to` | string (ISO calendar date or RFC3339 datetime) | optional |
 | `account` | string (UUID) | optional, filter by account |
 | `count` | integer 1–1000 | optional |
 | `type` | enum | optional; one of `atm`, `card_payment`, `card_refund`, `card_chargeback`, `card_credit`, `charge`, `charge_refund`, `exchange`, `transfer`, `loan`, `fee`, `refund`, `topup`, `topup_return`, `tax`, `tax_refund` |
@@ -53,6 +53,8 @@ npm test             # tsx --test test/**/*.test.ts
 
 Copy `.env.example` to `.env` and fill in values. Do not commit `.env` or any private key material.
 
+`.env` is auto-loaded (via Node's `--env-file-if-exists=.env`) only by `npm start` and `npm run dev`. Running `node dist/src/index.js` directly does not load `.env`; supply the required variables externally (e.g. via your process manager or shell), or invoke Node yourself with `--env-file-if-exists=.env`.
+
 | Variable | Description |
 |---|---|
 | `REVOLUT_ENV` | `sandbox` (default) or `production`. Selects the API base URL. |
@@ -79,7 +81,9 @@ npm run build
 npm start
 ```
 
-The server communicates over stdio; it has no HTTP listener. Run it via an MCP client that spawns it as a subprocess.
+`npm start` runs `node --env-file-if-exists=.env dist/src/index.js`, which auto-loads `.env` if present. For development without a build step, `npm run dev` runs the same via `tsx` against `src/index.ts` with the same `.env` auto-loading.
+
+The server communicates over stdio; it has no HTTP listener. Run it via an MCP client that spawns it as a subprocess. If your MCP client invokes `node dist/src/index.js` directly (bypassing the npm scripts), it will not auto-load `.env`; the client must supply the environment variables itself (see the config example below) or you must add `--env-file-if-exists=.env` to the invocation.
 
 ## MCP client configuration example
 
