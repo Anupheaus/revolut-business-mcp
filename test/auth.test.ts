@@ -5,7 +5,7 @@ import { createClientAssertion, TokenManager } from '../src/auth.js';
 import type { RevolutConfig } from '../src/config.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const config: RevolutConfig = { environment: 'sandbox', baseUrl: 'https://sandbox-b2b.revolut.com/api/1.0', clientId: 'client', jwtIss: 'example.test', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), refreshToken: 'refresh-old' };
+const config: RevolutConfig = { environment: 'sandbox', baseUrl: 'https://sandbox-b2b.revolut.com/api/1.0', clientId: 'client', jwtIss: 'example.test', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), refreshToken: 'refresh-old', httpTimeoutMs: 15_000 };
 
 test('creates RS256 JWT with required claims and typ header', () => {
   const token = createClientAssertion(config, 1_700_000_000);
@@ -31,4 +31,22 @@ test('adopts rotated refresh token and proactively refreshes', async () => {
   assert.equal(await manager.getAccessToken(), 'access-1');
   assert.equal(await manager.getAccessToken(), 'access-2');
   assert.equal(manager.currentRefreshToken, 'refresh-new');
+});
+
+test('rejects malformed token responses without exposing token values', async () => {
+  const cases = [
+    [JSON.stringify({ access_token: '', expires_in: 2400 }), /valid access token/],
+    [JSON.stringify({ access_token: 'access', expires_in: 0 }), /invalid expires_in/],
+    [JSON.stringify({ access_token: 'access', expires_in: 2400, refresh_token: '' }), /invalid refresh token/],
+    ['not-json', /invalid JSON/],
+  ] as const;
+  for (const [body, message] of cases) {
+    const manager = new TokenManager(config, async () => new Response(body, { status: 200 }));
+    await assert.rejects(() => manager.getAccessToken(), message);
+  }
+});
+
+test('does not expose raw authentication error bodies', async () => {
+  const manager = new TokenManager(config, async () => new Response(JSON.stringify({ error: 'invalid_grant', detail: 'refresh token secret' }), { status: 401 }));
+  await assert.rejects(() => manager.getAccessToken(), (error: Error) => error.message.includes('No safe error details') && !error.message.includes('refresh token secret'));
 });
