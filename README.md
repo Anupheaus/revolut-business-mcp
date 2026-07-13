@@ -60,6 +60,7 @@ Copy `.env.example` to `.env` and fill in values. Do not commit `.env` or any pr
 | `REVOLUT_JWT_ISS` | JWT `iss` claim value used when signing the client assertion. |
 | `REVOLUT_PRIVATE_KEY` | PEM private key matching the certificate registered with Revolut. Supports literal `\n` line breaks (quoted single-line form), which the server normalises. |
 | `REVOLUT_REFRESH_TOKEN` | Initial OAuth refresh token obtained via Revolut's authorization flow. |
+| `REVOLUT_HTTP_TIMEOUT_MS` | Optional. HTTP request timeout in milliseconds, integer between 100 and 120000. Defaults to 15000. |
 
 ### Sandbox vs production
 
@@ -67,7 +68,9 @@ Copy `.env.example` to `.env` and fill in values. Do not commit `.env` or any pr
 
 ## Refresh-token behavior
 
-The server exchanges the configured refresh token for a short-lived access token on first use, caches it in memory, and renews it automatically before expiry (60s skew) or on a 401 response. If Revolut rotates the refresh token in its response, the server uses the new one in memory for the remainder of the process but does not persist it back to `.env`. Update `REVOLUT_REFRESH_TOKEN` manually if the process restarts and the old token has been invalidated by rotation.
+The server exchanges the configured refresh token for a short-lived access token on first use, caches it in memory, and renews it automatically before expiry (60s skew) or on a 401 response. If Revolut rotates the refresh token in its response, the rotated token is adopted only in memory for the current process and is never written to `.env` or any file. On restart, the server always uses the `REVOLUT_REFRESH_TOKEN` value from the environment, regardless of any rotation that happened in a previous run. If the old token was invalidated by rotation, the process fails to authenticate until `REVOLUT_REFRESH_TOKEN` is updated.
+
+Operators who need rotation to survive restarts must build their own secure external persistence (e.g., a secrets manager write-back) and update the environment before the next start. This server does not provide that mechanism.
 
 ## Running locally (stdio)
 
