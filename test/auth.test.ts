@@ -37,13 +37,19 @@ test('rejects malformed token responses without exposing token values', async ()
   const cases = [
     [JSON.stringify({ access_token: '', expires_in: 2400 }), /valid access token/],
     [JSON.stringify({ access_token: 'access', expires_in: 0 }), /invalid expires_in/],
+    [JSON.stringify({ access_token: 'access', expires_in: '2400' }), /invalid expires_in/],
+    [JSON.stringify({ access_token: 'access', expires_in: 1.5 }), /invalid expires_in/],
     [JSON.stringify({ access_token: 'access', expires_in: 2400, refresh_token: '' }), /invalid refresh token/],
+    [JSON.stringify({ access_token: 'access', expires_in: 2400, token_type: 'Basic' }), /invalid token_type/],
     ['not-json', /invalid JSON/],
   ] as const;
   for (const [body, message] of cases) {
     const manager = new TokenManager(config, async () => new Response(body, { status: 200 }));
     await assert.rejects(() => manager.getAccessToken(), message);
   }
+  const manager = new TokenManager(config, async () => new Response(JSON.stringify({ access_token: '  access  ', expires_in: 2400, refresh_token: '  refresh-new  ', token_type: 'bEaReR' }), { status: 200 }));
+  assert.equal(await manager.getAccessToken(), 'access');
+  assert.equal(manager.currentRefreshToken, 'refresh-new');
 });
 
 test('does not expose raw authentication error bodies', async () => {

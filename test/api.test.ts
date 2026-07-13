@@ -68,3 +68,12 @@ test('uses bounded cancellation and classifies network failures safely', async (
   assert.ok(signal);
   assert.equal(signal?.aborted, false);
 });
+
+test('converts real AbortSignal timeout into safe operational error', async () => {
+  const timeoutConfig = { ...config, httpTimeoutMs: 1 };
+  const token = new TokenManager(timeoutConfig, async () => response(JSON.stringify({ access_token: 'access', expires_in: 2400 })));
+  const api = new RevolutApiClient(timeoutConfig, token, async (_input, init) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')), { once: true });
+  }));
+  await assert.rejects(() => api.getTransaction({ id: 'id' }), (error: unknown) => safeOperationalError(error) === 'Revolut API request timed out. Try again later.');
+});

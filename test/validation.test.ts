@@ -9,6 +9,11 @@ test('validates transaction filters and safely encodes query', () => {
   assert.equal(listTransactionsSchema.parse({ from: '2026-01-01' }).from, '2026-01-01');
   assert.throws(() => listTransactionsSchema.parse({ from: '2026-02-30' }));
   assert.throws(() => listTransactionsSchema.parse({ from: '2026-01-01T25:00:00Z' }));
+  assert.throws(() => listTransactionsSchema.parse({ from: '2026-01-01T24:00:00Z' }));
+  assert.throws(() => listTransactionsSchema.parse({ from: '2026-01-01T23:60:00Z' }));
+  assert.throws(() => listTransactionsSchema.parse({ from: '2026-01-01T23:59:60Z' }));
+  assert.throws(() => listTransactionsSchema.parse({ from: '2026-01-01T23:00:00+24:00' }));
+  assert.equal(listTransactionsSchema.parse({ from: '2026-01-01T23:59:59.999+23:59' }).from, '2026-01-01T23:59:59.999+23:59');
   assert.throws(() => listTransactionsSchema.parse({ to: '2026-02-29' }));
 });
 
