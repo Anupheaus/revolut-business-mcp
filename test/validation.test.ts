@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildListQuery, getTransactionSchema, listTransactionsSchema } from '../src/validation.js';
+
+test('validates transaction filters and safely encodes query', () => {
+  const input = listTransactionsSchema.parse({ from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00+01:00', account: '550e8400-e29b-41d4-a716-446655440000', count: 10, type: 'card_payment' });
+  assert.equal(buildListQuery(input), '?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00%2B01%3A00&account=550e8400-e29b-41d4-a716-446655440000&count=10&type=card_payment');
+  assert.throws(() => listTransactionsSchema.parse({ count: 1001 }));
+  assert.throws(() => listTransactionsSchema.parse({ from: '2026-01-01' }));
+});
+
+test('validates get transaction identifiers', () => {
+  assert.equal(getTransactionSchema.parse({ id: 'abc', id_type: 'request_id' }).id, 'abc');
+  assert.throws(() => getTransactionSchema.parse({ id: '   ' }));
+  assert.throws(() => getTransactionSchema.parse({ id: 'abc', id_type: 'transaction_id' }));
+});
