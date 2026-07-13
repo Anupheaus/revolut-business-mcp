@@ -1,3 +1,5 @@
+import { createPrivateKey, type KeyObject } from 'node:crypto';
+
 export type RevolutEnvironment = 'sandbox' | 'production';
 
 export interface RevolutConfig {
@@ -13,7 +15,19 @@ export interface RevolutConfig {
 export function normalisePrivateKey(value: string): string {
   let key = value.trim();
   if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) key = key.slice(1, -1).trim();
-  return key.replaceAll('\\n', '\n').trim();
+  return key.replaceAll('\\r\\n', '\n').replaceAll('\\n', '\n').replaceAll('\r\n', '\n').trim();
+}
+
+export function validatePrivateKey(value: string): string {
+  const key = normalisePrivateKey(value);
+  if (!key) throw new Error('REVOLUT_PRIVATE_KEY must contain a PEM RSA private key.');
+  if (/-----BEGIN (?:CERTIFICATE|PUBLIC KEY|RSA PUBLIC KEY)-----/.test(key)) throw new Error('REVOLUT_PRIVATE_KEY must be a private key, not a certificate or public key.');
+  let keyObject: KeyObject;
+  try { keyObject = createPrivateKey(key); } catch { throw new Error('REVOLUT_PRIVATE_KEY is not a valid PEM private key.'); }
+  if (keyObject.type !== 'private' || keyObject.asymmetricKeyType !== 'rsa') throw new Error('REVOLUT_PRIVATE_KEY must be an RSA private key suitable for RS256.');
+  const modulusLength = keyObject.asymmetricKeyDetails?.modulusLength;
+  if (typeof modulusLength !== 'number' || modulusLength < 2048) throw new Error('REVOLUT_PRIVATE_KEY must use an RSA modulus of at least 2048 bits.');
+  return key;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): RevolutConfig {
@@ -33,7 +47,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RevolutConfig 
     baseUrl: environment === 'production' ? 'https://b2b.revolut.com/api/1.0' : 'https://sandbox-b2b.revolut.com/api/1.0',
     clientId: required.REVOLUT_CLIENT_ID!,
     jwtIss: required.REVOLUT_JWT_ISS!,
-    privateKey: normalisePrivateKey(required.REVOLUT_PRIVATE_KEY!),
+    privateKey: validatePrivateKey(required.REVOLUT_PRIVATE_KEY!),
     refreshToken: required.REVOLUT_REFRESH_TOKEN!,
     httpTimeoutMs,
   };

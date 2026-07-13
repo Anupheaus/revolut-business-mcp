@@ -2,7 +2,14 @@ import { z } from 'zod';
 
 export const transactionTypes = ['atm', 'card_payment', 'card_refund', 'card_chargeback', 'card_credit', 'charge', 'charge_refund', 'exchange', 'transfer', 'loan', 'fee', 'refund', 'topup', 'topup_return', 'tax', 'tax_refund'] as const;
 const isoDate = z.string().refine((v) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false; const [year, month, day] = v.split('-').map(Number); return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === v; }, 'Must be a valid ISO calendar date.');
-const dateTime = z.string().refine((v) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v) && !Number.isNaN(Date.parse(v)) && isoDate.safeParse(v.slice(0, 10)).success, 'Must be a valid RFC3339 date-time.');
+const dateTime = z.string().refine((v) => {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(v);
+  if (!match || !isoDate.safeParse(match[1]).success) return false;
+  const [, , hour, minute, second, offset] = match;
+  const offsetHour = offset === 'Z' ? 0 : Number(offset.slice(1, 3));
+  const offsetMinute = offset === 'Z' ? 0 : Number(offset.slice(4, 6));
+  return Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59 && offsetHour <= 23 && offsetMinute <= 59 && !Number.isNaN(Date.parse(v));
+}, 'Must be a valid RFC3339 date-time.');
 const isoDateOrDateTime = z.union([isoDate, dateTime]);
 const uuid = z.string().uuid();
 

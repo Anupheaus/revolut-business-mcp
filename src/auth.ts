@@ -43,13 +43,13 @@ export class TokenManager {
     try { data = await response.json() as TokenResponse; } catch { throw new Error('Revolut authentication returned an invalid JSON response.'); }
     if (typeof data.access_token !== 'string' || !data.access_token.trim()) throw new Error('Revolut authentication response did not include a valid access token.');
     if (data.refresh_token !== undefined && (typeof data.refresh_token !== 'string' || !data.refresh_token.trim())) throw new Error('Revolut authentication response included an invalid refresh token.');
-    const lifetime = Number(data.expires_in);
-    if (!Number.isFinite(lifetime) || lifetime <= 0) throw new Error('Revolut authentication response included an invalid expires_in value.');
-    if (data.token_type !== undefined && (typeof data.token_type !== 'string' || !data.token_type.trim())) throw new Error('Revolut authentication response included an invalid token_type.');
+    if (typeof data.expires_in !== 'number' || !Number.isInteger(data.expires_in) || !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw new Error('Revolut authentication response included an invalid expires_in value.');
+    if (data.token_type !== undefined && (typeof data.token_type !== 'string' || data.token_type.trim().toLowerCase() !== 'bearer')) throw new Error('Revolut authentication response included an invalid token_type.');
     // Rotated refresh tokens are intentionally process-local; no secret is written to disk by default.
-    if (typeof data.refresh_token === 'string') this.refreshToken = data.refresh_token;
-    this.token = { value: data.access_token, expiresAt: Date.now() + lifetime * 1000 };
-    return data.access_token;
+    if (typeof data.refresh_token === 'string') this.refreshToken = data.refresh_token.trim();
+    const accessToken = data.access_token.trim();
+    this.token = { value: accessToken, expiresAt: Date.now() + data.expires_in * 1000 };
+    return accessToken;
   }
 }
 
