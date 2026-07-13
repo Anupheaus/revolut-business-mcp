@@ -7,6 +7,7 @@ export interface RevolutConfig {
   jwtIss: string;
   privateKey: string;
   refreshToken: string;
+  httpTimeoutMs: number;
 }
 
 export function normalisePrivateKey(value: string): string {
@@ -25,6 +26,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RevolutConfig 
     REVOLUT_REFRESH_TOKEN: env.REVOLUT_REFRESH_TOKEN,
   };
   for (const [name, value] of Object.entries(required)) if (!value?.trim()) throw new Error(`${name} is required.`);
+  const httpTimeoutMs = env.REVOLUT_HTTP_TIMEOUT_MS === undefined ? 15_000 : Number(env.REVOLUT_HTTP_TIMEOUT_MS);
+  if (!Number.isInteger(httpTimeoutMs) || httpTimeoutMs < 100 || httpTimeoutMs > 120_000) throw new Error('REVOLUT_HTTP_TIMEOUT_MS must be an integer between 100 and 120000.');
   return {
     environment,
     baseUrl: environment === 'production' ? 'https://b2b.revolut.com/api/1.0' : 'https://sandbox-b2b.revolut.com/api/1.0',
@@ -32,5 +35,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RevolutConfig 
     jwtIss: required.REVOLUT_JWT_ISS!,
     privateKey: normalisePrivateKey(required.REVOLUT_PRIVATE_KEY!),
     refreshToken: required.REVOLUT_REFRESH_TOKEN!,
+    httpTimeoutMs,
   };
 }

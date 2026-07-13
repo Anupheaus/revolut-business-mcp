@@ -16,7 +16,7 @@ export function createClientAssertion(config: Pick<RevolutConfig, 'clientId' | '
   return `${signingInput}.${signer.sign(config.privateKey).toString('base64url')}`;
 }
 
-export interface TokenResponse { access_token: string; expires_in?: number; refresh_token?: string }
+export interface TokenResponse { access_token?: unknown; expires_in?: unknown; refresh_token?: unknown; token_type?: unknown }
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 export class TokenManager {
@@ -25,8 +25,9 @@ export class TokenManager {
   private refreshToken: string;
   constructor(private readonly config: RevolutConfig, private readonly fetcher: FetchLike = fetch, private readonly skewSeconds = 60) { this.refreshToken = config.refreshToken; }
   get currentRefreshToken(): string { return this.refreshToken; }
-  invalidate(): void { this.token = undefined; }
+  invalidateIfCurrent(value: string): void { if (this.token?.value === value) this.token = undefined; }
   async getAccessToken(force = false): Promise<string> {
+    if (this.refreshInFlight) return this.refreshInFlight;
     if (!force && this.token && this.token.expiresAt > Date.now() + this.skewSeconds * 1000) return this.token.value;
     if (!this.refreshInFlight) this.refreshInFlight = this.refresh().finally(() => { this.refreshInFlight = undefined; });
     return this.refreshInFlight;
@@ -35,15 +36,28 @@ export class TokenManager {
     const response = await this.fetcher(`${this.config.baseUrl}/auth/token`, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: this.refreshToken, client_assertion_type: ASSERTION_TYPE, client_assertion: createClientAssertion(this.config) }),
+      signal: AbortSignal.timeout(this.config.httpTimeoutMs),
     });
-    if (!response.ok) throw new Error(`Revolut authentication failed (${response.status}). ${await safeBody(response)}`);
-    const data = await response.json() as TokenResponse;
-    if (!data.access_token) throw new Error('Revolut authentication response did not include an access token.');
-    if (data.refresh_token) this.refreshToken = data.refresh_token;
-    const lifetime = Number(data.expires_in ?? 2400);
-    this.token = { value: data.access_token, expiresAt: Date.now() + Math.max(1, lifetime) * 1000 };
+    if (!response.ok) throw new Error(`Revolut authentication failed (${response.status}). ${safeFailureMessage(await response.text())}`);
+    let data: TokenResponse;
+    try { data = await response.json() as TokenResponse; } catch { throw new Error('Revolut authentication returned an invalid JSON response.'); }
+    if (typeof data.access_token !== 'string' || !data.access_token.trim()) throw new Error('Revolut authentication response did not include a valid access token.');
+    if (data.refresh_token !== undefined && (typeof data.refresh_token !== 'string' || !data.refresh_token.trim())) throw new Error('Revolut authentication response included an invalid refresh token.');
+    const lifetime = Number(data.expires_in);
+    if (!Number.isFinite(lifetime) || lifetime <= 0) throw new Error('Revolut authentication response included an invalid expires_in value.');
+    if (data.token_type !== undefined && (typeof data.token_type !== 'string' || !data.token_type.trim())) throw new Error('Revolut authentication response included an invalid token_type.');
+    // Rotated refresh tokens are intentionally process-local; no secret is written to disk by default.
+    if (typeof data.refresh_token === 'string') this.refreshToken = data.refresh_token;
+    this.token = { value: data.access_token, expiresAt: Date.now() + lifetime * 1000 };
     return data.access_token;
   }
 }
 
-async function safeBody(response: Response): Promise<string> { const text = await response.text(); return text ? text.slice(0, 500) : 'No response body.'; }
+function safeFailureMessage(body: string): string {
+  try {
+    const data = JSON.parse(body) as Record<string, unknown>;
+    return sanitiseMessage(data.error_description ?? data.message ?? data.code);
+  } catch { return 'No safe error details.'; }
+}
+
+function sanitiseMessage(value: unknown): string { return typeof value === 'string' && value.trim() ? value.replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [REDACTED]').replace(/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED]').slice(0, 300) : 'No safe error details.'; }
