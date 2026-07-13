@@ -1,0 +1,118 @@
+# Revolut Business MCP
+
+Read-only Model Context Protocol (MCP) server exposing Revolut Business transaction data to MCP clients over stdio.
+
+## Tools
+
+### `revolut_list_transactions`
+
+List transactions. Single-page passthrough of the Revolut API response; no lossy field mapping.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `from` | string (RFC3339) | optional |
+| `to` | string (RFC3339) | optional |
+| `account` | string (UUID) | optional, filter by account |
+| `count` | integer 1–1000 | optional |
+| `type` | enum | optional; one of `atm`, `card_payment`, `card_refund`, `card_chargeback`, `card_credit`, `charge`, `charge_refund`, `exchange`, `transfer`, `loan`, `fee`, `refund`, `topup`, `topup_return`, `tax`, `tax_refund` |
+
+### `revolut_get_transaction`
+
+Get a single transaction.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `id` | string | required |
+| `id_type` | literal `"request_id"` | optional; when set, `id` is treated as a request ID and only resolves transactions created within the last 2 weeks |
+
+## Pagination caveat
+
+`revolut_list_transactions` returns one page only, matching the Revolut API's own behavior. The server does not auto-paginate. Use `from`/`to` to page through results yourself.
+
+## Prerequisites
+
+- Node.js 22+
+- A Revolut Business account with API access
+- A client certificate registered with Revolut for API authentication, and the corresponding private key
+
+Follow Revolut's official setup guides before configuring this server:
+
+- [Revolut Business API documentation](https://developer.revolut.com/docs/business/business-api)
+- [Setting up authentication (client credentials / certificate)](https://developer.revolut.com/docs/business/business-api#business-api-authentication)
+
+## Install / build / test
+
+```bash
+npm install
+npm run build       # tsc -> dist/
+npm run typecheck    # tsc --noEmit
+npm test             # tsx --test test/**/*.test.ts
+```
+
+## Environment configuration
+
+Copy `.env.example` to `.env` and fill in values. Do not commit `.env` or any private key material.
+
+| Variable | Description |
+|---|---|
+| `REVOLUT_ENV` | `sandbox` (default) or `production`. Selects the API base URL. |
+| `REVOLUT_CLIENT_ID` | OAuth client ID from your Revolut Business API app. |
+| `REVOLUT_JWT_ISS` | JWT `iss` claim value used when signing the client assertion. |
+| `REVOLUT_PRIVATE_KEY` | PEM private key matching the certificate registered with Revolut. Supports literal `\n` line breaks (quoted single-line form), which the server normalises. |
+| `REVOLUT_REFRESH_TOKEN` | Initial OAuth refresh token obtained via Revolut's authorization flow. |
+
+### Sandbox vs production
+
+`REVOLUT_ENV=sandbox` targets `https://sandbox-b2b.revolut.com/api/1.0`; `REVOLUT_ENV=production` targets `https://b2b.revolut.com/api/1.0`. Any other value fails config loading at startup.
+
+## Refresh-token behavior
+
+The server exchanges the configured refresh token for a short-lived access token on first use, caches it in memory, and renews it automatically before expiry (60s skew) or on a 401 response. If Revolut rotates the refresh token in its response, the server uses the new one in memory for the remainder of the process but does not persist it back to `.env`. Update `REVOLUT_REFRESH_TOKEN` manually if the process restarts and the old token has been invalidated by rotation.
+
+## Running locally (stdio)
+
+```bash
+npm run build
+npm start
+```
+
+The server communicates over stdio; it has no HTTP listener. Run it via an MCP client that spawns it as a subprocess.
+
+## MCP client configuration example
+
+Generic stdio MCP client config (adapt keys to your client's format):
+
+```json
+{
+  "mcpServers": {
+    "revolut-business": {
+      "command": "node",
+      "args": ["/absolute/path/to/revolut-business-mcp/dist/src/index.js"],
+      "env": {
+        "REVOLUT_ENV": "sandbox",
+        "REVOLUT_CLIENT_ID": "...",
+        "REVOLUT_JWT_ISS": "...",
+        "REVOLUT_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----",
+        "REVOLUT_REFRESH_TOKEN": "..."
+      }
+    }
+  }
+}
+```
+
+## Security notes
+
+- Never commit `.env`, private keys, or refresh tokens.
+- Treat the refresh token as a long-lived credential; rotate it if leaked.
+- The private key must correspond to the certificate registered with Revolut for this API client; keep it out of shell history and logs.
+- This server is read-only: it exposes no write, transfer, or payment-initiating tools.
+
+## Non-goals (current)
+
+- No auto-pagination across multiple pages of transactions.
+- No caching, persistence, or database layer.
+- No write/transfer/payment tools — listing and single-transaction retrieval only.
+- No transport other than stdio.
+- No automated refresh-token persistence back to environment files.
+
+This README does not claim live verification against the production Revolut API; behavior is based on the implemented code and Revolut's published API documentation.
