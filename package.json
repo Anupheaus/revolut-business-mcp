@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test test/**/*.test.ts",
     "start": "node --env-file-if-exists=.env dist/src/index.js",
-    "dev": "node --env-file-if-exists=.env --import tsx src/index.ts"
+    "dev": "node --env-file-if-exists=.env --import tsx src/index.ts",
+    "setup": "tsx scripts/setup.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.26.0",
@@ -20,5 +21,7 @@
     "tsx": "^4.19.3",
     "typescript": "^5.8.3"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }
